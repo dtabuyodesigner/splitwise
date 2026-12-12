@@ -421,7 +421,11 @@ async function refrescar() {
 
 async function sincronizar() {
     if (!estado.cola) return;
-    const r = await estado.cola.vaciar(sb, { online: online(), userIdSesion: miId() });
+    const cola = estado.cola;
+    const r = await cola.vaciar(sb, {
+        online: online(), userIdSesion: miId(),
+        sesionVigente: () => estado.cola === cola && miId() === cola.userId,
+    });
 
     if (r.sesionCaducada) {
         estado.sesionCaducada = true;
@@ -2643,6 +2647,7 @@ async function entrarEnLaApp() {
     estado.almacen = crearAlmacen(id);
     purgarOtrosUsuarios(id);
     const migracion = migrarDesdeEsquemaAntiguo(id);
+    $('avisoColaHeredada').classList.toggle('oculto', !migracion.revisionPendiente);
     estado.cola = new ColaOffline({ almacen: estado.almacen, userId: id });
 
     estado.desdeVisita = estado.almacen.leer('visita', null);

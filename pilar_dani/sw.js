@@ -17,12 +17,15 @@
 //   · Supabase → siempre a la red, nunca se guarda.
 // ============================================================
 
-const VERSION = 'gastos-v17';
+const VERSION = 'gastos-v18';
+// CacheStorage pertenece al origen, no al scope del service worker.
+const PREFIJO_CACHE = 'gastos-' + new URL(self.registration.scope).pathname + '-';
+const NOMBRE_CACHE = PREFIJO_CACHE + VERSION;
 
 const ARCHIVOS = [
     './',
     './index.html',
-    '../manifest.json',
+    './manifest.json',
     '../styles.css',
     '../js/app.js',
     '../js/config.js',
@@ -58,7 +61,7 @@ const EXTERNOS = [
 
 self.addEventListener('install', (evento) => {
     evento.waitUntil(
-        caches.open(VERSION)
+        caches.open(NOMBRE_CACHE)
             // addAll es todo o nada: si falta un archivo, no se instala una
             // versión a medias. Mejor quedarse con la anterior, que funciona.
             .then((cache) => cache.addAll(ARCHIVOS))
@@ -70,7 +73,7 @@ self.addEventListener('activate', (evento) => {
     evento.waitUntil(
         caches.keys()
             .then((claves) => Promise.all(
-                claves.filter((c) => c !== VERSION).map((c) => caches.delete(c))
+                claves.filter((c) => c.startsWith(PREFIJO_CACHE) && c !== NOMBRE_CACHE).map((c) => caches.delete(c))
             ))
             .then(() => self.clients.claim())
     );
@@ -78,7 +81,7 @@ self.addEventListener('activate', (evento) => {
 
 /** Red primero; si falla, lo guardado. Mantiene coherente toda la versión. */
 async function redPrimero(peticion, respaldo) {
-    const cache = await caches.open(VERSION);
+    const cache = await caches.open(NOMBRE_CACHE);
     try {
         const respuesta = await fetch(peticion);
         if (respuesta && respuesta.status === 200 && respuesta.type !== 'opaque') {
@@ -94,7 +97,7 @@ async function redPrimero(peticion, respaldo) {
 
 /** Copia primero y refresco por detrás. Para recursos externos inmutables. */
 async function copiaPrimero(peticion) {
-    const cache = await caches.open(VERSION);
+    const cache = await caches.open(NOMBRE_CACHE);
     const guardado = await cache.match(peticion);
 
     const red = fetch(peticion)

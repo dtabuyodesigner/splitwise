@@ -227,7 +227,7 @@ test('una tarea con owner_user_id ajeno se rechaza aunque esté en la clave prop
     const sb = crearSupabaseFalso();
     const bruto = crearAlmacenFalso();
     // Cola de A manipulada a mano con una tarea que dice ser de B.
-    bruto.setItem('gastos.v2.' + A + '.cola', JSON.stringify([
+    bruto.setItem(crearAlmacen(A, bruto).clave('cola'), JSON.stringify([
         { tipo: TIPO.INSERTAR, tabla: 'expenses', fila: gasto('c1'), owner_user_id: B },
     ]));
 
@@ -239,7 +239,7 @@ test('una tarea con owner_user_id ajeno se rechaza aunque esté en la clave prop
     assert.equal(sb.tablas.expenses.length, 0);
 });
 
-test('al entrar con B se borran los datos locales de A', () => {
+test('al entrar con B se borra caché de A pero se conserva su cola', () => {
     const bruto = crearAlmacenFalso();
     const deA = crearAlmacen(A, bruto);
     deA.escribir('cache', { gastos: [1, 2, 3] });
@@ -247,11 +247,11 @@ test('al entrar con B se borran los datos locales de A', () => {
 
     purgarOtrosUsuarios(B, bruto);
 
-    assert.equal(bruto.getItem('gastos.v2.' + A + '.cache'), null);
-    assert.equal(bruto.getItem('gastos.v2.' + A + '.cola'), null);
+    assert.equal(deA.leer('cache'), null);
+    assert.deepEqual(deA.leer('cola'), [{ tipo: 'insertar' }]);
 });
 
-test('la migración desde el esquema antiguo adopta la cola y borra lo derivado', () => {
+test('el esquema antiguo se conserva y no se adopta sin acreditar el proyecto', () => {
     const bruto = crearAlmacenFalso({
         'gastos.cola': JSON.stringify([{ tabla: 'expenses', fila: gasto('viejo') }]),
         'gastos.cache': JSON.stringify({ gastos: [] }),
@@ -261,16 +261,15 @@ test('la migración desde el esquema antiguo adopta la cola y borra lo derivado'
 
     const r = migrarDesdeEsquemaAntiguo(A, bruto);
 
-    assert.equal(r.adoptadas, 1);
-    assert.deepEqual(r.descartadas.sort(), ['gastos.cache', 'gastos.cola', 'gastos.grupo', 'gastos.visita']);
-    assert.equal(bruto.getItem('gastos.cola'), null);
+    assert.equal(r.adoptadas, 0);
+    assert.deepEqual(r.descartadas, []);
+    assert.equal(r.revisionPendiente, true);
+    assert.equal(JSON.parse(bruto.getItem('gastos.cola')).length, 1);
 
     const { cola } = montar(A, bruto);
-    assert.equal(cola.longitud, 1);
-    assert.equal(cola.tareas[0].owner_user_id, A);
-    assert.equal(cola.tareas[0].tipo, TIPO.INSERTAR);
+    assert.equal(cola.longitud, 0);
 
-    // Y no se vuelve a adoptar en el siguiente arranque.
+    // Y sigue sin adoptarse ni borrarse en el siguiente arranque.
     assert.equal(migrarDesdeEsquemaAntiguo(A, bruto).adoptadas, 0);
 });
 

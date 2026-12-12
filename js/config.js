@@ -11,6 +11,9 @@ export const SUPABASE_URL = ES_PILAR_DANI
     ? 'https://cmkzcvfjgrgxwqjimtxa.supabase.co'
     : 'https://wspcrnqdoucohattians.supabase.co';
 
+// La persistencia local debe pertenecer al mismo proyecto que el cliente.
+export const ID_PROYECTO = new URL(SUPABASE_URL).hostname.split('.')[0];
+
 // La clave `anon` es pública por diseño: viaja en cualquier cliente web.
 // Lo que protege los datos es RLS en el servidor, no el secreto de esta clave.
 // Ver docs/SECURITY.md.
@@ -23,7 +26,7 @@ export const CURRENCY = 'EUR';
 
 // VERSION_APP tiene que coincidir con VERSION en sw.js y con "version" en
 // package.json. `npm run verificar-version` lo comprueba, y CI lo ejecuta.
-export const VERSION_APP = 'v17';
+export const VERSION_APP = 'v18';
 
 export const GOOGLE_ACTIVO = false;
 export const TOPE_FIEL = 300;

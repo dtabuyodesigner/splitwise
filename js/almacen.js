@@ -6,15 +6,17 @@
 //  globales al navegador, así que la cola pendiente de una cuenta podía
 //  sincronizarse con la sesión de otra.
 //
-//  Esquema nuevo:  gastos.v2.<user_id>.<nombre>
-//  `gastos.correo` sigue siendo global a propósito: se usa ANTES de
+//  Esquema: gastos.v3.<proyecto>.<user_id>.<nombre>
+//  El recuerdo de correo se aísla por proyecto y se usa ANTES de
 //  saber quién entra, solo recuerda el último correo escrito.
 //
 //  El almacén se inyecta (por defecto `localStorage`) para poder probarlo.
 // ============================================================
 
-export const PREFIJO = 'gastos.v2';
-export const CLAVE_CORREO = 'gastos.correo';
+import { ID_PROYECTO } from './config.js';
+
+export const PREFIJO = 'gastos.v3';
+export const CLAVE_CORREO = PREFIJO + '.' + ID_PROYECTO + '.correo';
 
 /** Claves del esquema antiguo, sin dueño conocido. */
 export const CLAVES_HEREDADAS = [
@@ -46,12 +48,14 @@ function almacenPorDefecto() {
     return almacenEnMemoria();
 }
 
-export function crearAlmacen(userId, almacen = almacenPorDefecto()) {
+export function crearAlmacen(userId, almacen = almacenPorDefecto(), proyecto = ID_PROYECTO) {
     if (!userId) throw new Error('crearAlmacen necesita un user_id');
-    const clave = (nombre) => PREFIJO + '.' + userId + '.' + nombre;
+    if (!proyecto) throw new Error('crearAlmacen necesita un proyecto');
+    const clave = (nombre) => PREFIJO + '.' + encodeURIComponent(proyecto) + '.' + encodeURIComponent(userId) + '.' + nombre;
 
     return {
         userId,
+        proyecto,
         clave,
 
         leer(nombre, porDefecto = null) {
@@ -97,63 +101,42 @@ function todasLasClaves(almacen) {
     return claves;
 }
 
-/** Borra los datos locales de cualquier usuario distinto del indicado. */
-export function purgarOtrosUsuarios(userId, almacen = almacenPorDefecto()) {
+/** Purga solo datos derivados ajenos de la misma edición; nunca pendientes. */
+export function purgarOtrosUsuarios(userId, almacen = almacenPorDefecto(), proyecto = ID_PROYECTO) {
+    if (!userId || !proyecto) return 0;
+    const prefijo = PREFIJO + '.' + encodeURIComponent(proyecto) + '.';
+    const propios = prefijo + encodeURIComponent(userId) + '.';
     let borradas = 0;
     for (const k of todasLasClaves(almacen)) {
-        if (!k.startsWith(PREFIJO + '.')) continue;
-        const dueño = k.slice(PREFIJO.length + 1).split('.')[0];
-        if (dueño !== userId) {
+        if (!k.startsWith(prefijo) || k.startsWith(propios)) continue;
+        const nombre = k.slice(k.lastIndexOf('.') + 1);
+        // Solo se purgan datos derivados de ESTA edición. Las colas se
+        // conservan para que su cuenta pueda enviarlas al volver a entrar.
+        if (['cache', 'grupo', 'visita'].includes(nombre)) {
             try { almacen.removeItem(k); borradas++; } catch { /* nada que hacer */ }
         }
     }
     return borradas;
 }
 
-/**
- * Migración única del esquema antiguo al nuevo.
- *
- * `cache`, `grupo` y `visita` son datos derivados: se descartan, se
- * reconstruyen solos en la primera carga.
- *
- * `gastos.cola` sí contiene trabajo del usuario que se perdería. Se adopta
- * bajo el usuario que tiene la sesión abierta, que es exactamente lo que
- * habría hecho la versión anterior con esa misma cola. A partir de aquí el
- * aislamiento es efectivo. Se marca `adoptada:true` para poder avisarlo.
- *
- * @returns {{adoptadas: number, descartadas: string[]}}
- */
+/** Detecta colas heredadas sin destino acreditado y las conserva intactas. */
 export function migrarDesdeEsquemaAntiguo(userId, almacen = almacenPorDefecto()) {
-    const resultado = { adoptadas: 0, descartadas: [] };
+    // v1 no identifica dueño y v2 no identifica proyecto. No se puede
+    // demostrar su destino usando la sesión de quien abre ahora la app.
+    // Se retienen los bytes originales; no se adoptan ni se borran.
+    const resultado = { adoptadas: 0, descartadas: [], revisionPendiente: false };
     if (!userId) return resultado;
-
-    let colaAntigua = [];
-    try {
-        const bruto = almacen.getItem('gastos.cola');
-        if (bruto) colaAntigua = JSON.parse(bruto) || [];
-    } catch { colaAntigua = []; }
-
-    if (Array.isArray(colaAntigua) && colaAntigua.length) {
-        const propia = crearAlmacen(userId, almacen);
-        const actual = propia.leer('cola', []) || [];
-        const adoptadas = colaAntigua.map((t) => ({
-            ...t,
-            owner_user_id: userId,
-            adoptada: true,
-            intentos: 0,
-        }));
-        propia.escribir('cola', [...actual, ...adoptadas]);
-        resultado.adoptadas = adoptadas.length;
-    }
-
-    for (const k of CLAVES_HEREDADAS) {
+    for (const clave of ['gastos.cola', 'gastos.v2.' + userId + '.cola']) {
         try {
-            if (almacen.getItem(k) != null) {
-                almacen.removeItem(k);
-                resultado.descartadas.push(k);
-            }
-        } catch { /* nada que hacer */ }
+            const bruto = almacen.getItem(clave);
+            if (bruto == null) continue;
+            let hayPendientes = true;
+            try {
+                const datos = JSON.parse(bruto);
+                hayPendientes = !Array.isArray(datos) || datos.length > 0;
+            } catch { /* ilegible: conservar y avisar */ }
+            resultado.revisionPendiente ||= hayPendientes;
+        } catch { resultado.revisionPendiente = true; }
     }
-
     return resultado;
 }
