@@ -180,7 +180,7 @@ export class ColaOffline {
      * @returns {Promise<{enviadas:number, pendientes:number, fallidas:number,
      *                    sesionCaducada:boolean, rechazadas:Array}>}
      */
-    async vaciar(sb, { online = true, userIdSesion = null } = {}) {
+    async vaciar(sb, { online = true, userIdSesion = null, sesionVigente = () => true } = {}) {
         const vacio = {
             enviadas: 0, pendientes: this.pendientes.length,
             fallidas: this.fallidas.length, sesionCaducada: false, rechazadas: [],
@@ -190,7 +190,7 @@ export class ColaOffline {
         if (!online) return { ...vacio, motivo: 'sin-conexion' };
 
         // Nunca se envía la cola de una cuenta con la sesión de otra (R3).
-        if (userIdSesion && userIdSesion !== this.userId) {
+        if (userIdSesion !== this.userId) {
             return { ...vacio, motivo: 'usuario-distinto' };
         }
 
@@ -201,6 +201,9 @@ export class ColaOffline {
 
         try {
             for (const tarea of [...this.tareas]) {
+                // Una sesión puede cambiar durante un vaciado asíncrono.
+                // Lo no iniciado se conserva en su cola original.
+                if (!sesionVigente()) break;
                 if (tarea.fallo) continue;
                 if (tarea.owner_user_id !== this.userId) {
                     rechazadas.push({ tarea, clase: CLASE.PERMISO });
